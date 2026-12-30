@@ -3,6 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { apply, currentPlayer, newGame, refusal, replay, type Move } from '../engine/game';
+import { interpret } from '../engine/voice';
 
 const GAME_KEY = 'flip7cards.game.v1';
 const NAMES_KEY = 'flip7cards.names.v1';
@@ -49,7 +50,7 @@ export function useGame() {
   const [autoNext, setAutoNext] = useState(true);
   const [chosen, setChosen] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  // Two taps can land between renders, so moves are read and written through a ref.
+  // Speech arrives between renders, so moves are read and written through a ref.
   const latest = useRef(moves);
   const chosenRef = useRef(chosen);
 
@@ -124,9 +125,22 @@ export function useGame() {
     commit(latest.current.slice(0, -1), 'player' in undone ? undone.player : null);
   }, [commit]);
 
+  /** Try each way the recogniser heard it; the first that makes sense wins. */
+  const hear = useCallback((alternatives: string[]) => {
+    const state = replay(latest.current);
+    let first: string | null = null;
+    for (const text of alternatives) {
+      const h = interpret(text, state, currentId(state));
+      if (h.kind === 'undo') { undo(); setMessage('Heard “undo”'); return; }
+      if (h.kind === 'moves') { if (record(h.moves)) setMessage(`Heard “${text.trim()}”`); return; }
+      first ??= `Heard “${text.trim()}”. ${h.why}`;
+    }
+    if (first) { setMessage(first); buzz('bad'); }
+  }, [currentId, record, undo]);
+
   return {
     game, loaded, knownNames, autoNext, setAutoNext, message, setMessage,
-    current: currentId(game), canUndo: moves.length > 0, choose, record, undo, chosen,
+    current: currentId(game), canUndo: moves.length > 0, choose, record, undo, hear, chosen,
   };
 }
 

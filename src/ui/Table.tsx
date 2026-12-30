@@ -1,10 +1,12 @@
 import { useKeepAwake } from 'expo-keep-awake';
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { activePlayers, holdsCards, MODIFIERS, NUMBERS, roundScore, secondChanceTakers, total, type Action, type Player } from '../engine/game';
+import { vocabulary } from '../engine/voice';
 import { Button, Hand, modifierLabel, NumberKey } from './parts';
 import { C } from './theme';
 import type { GameControls } from './useGame';
+import { useVoice } from './useVoice';
 
 const BADGE = {
   active: null,
@@ -17,6 +19,8 @@ const BADGE = {
 export function Table({ g }: { g: GameControls }) {
   useKeepAwake();
   const { game } = g;
+  const hints = useMemo(() => vocabulary(game), [game]);
+  const voice = useVoice(hints, g.hear, g.setMessage);
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const rowY = useRef(new Map<number, number>());
   const playing = game.phase === 'playing';
@@ -37,7 +41,7 @@ export function Table({ g }: { g: GameControls }) {
       </ScrollView>
       <View style={s.pad}>
         {g.message !== null && <Text accessibilityLiveRegion="polite" numberOfLines={2} style={s.message}>{g.message}</Text>}
-        {playing ? <Pad g={g} scrollTo={scrollTo} /> : <Over g={g} />}
+        {playing ? <Pad g={g} mic={voice} scrollTo={scrollTo} /> : <Over g={g} />}
       </View>
     </View>
   );
@@ -68,7 +72,7 @@ function Row({ p, current, leading, onPress, disabled }: { p: Player; current: b
 type Asking = Action | 'secondChance';
 const ASK: Record<Asking, string> = { freeze: 'Freeze who?', flip3: 'Who flips three?', secondChance: 'Give Second Chance to?' };
 
-function Pad({ g, scrollTo }: { g: GameControls; scrollTo: (id: number) => void }) {
+function Pad({ g, mic, scrollTo }: { g: GameControls; mic: { on: boolean; toggle: () => void }; scrollTo: (id: number) => void }) {
   const { game, current } = g;
   const [asking, setAsking] = useState<Asking | null>(null);
   const p = game.players.find((x) => x.id === current);
@@ -86,7 +90,7 @@ function Pad({ g, scrollTo }: { g: GameControls; scrollTo: (id: number) => void 
     g.record([{ type: action, player: p.id, to }]);
   };
 
-  // An undo can empty the choice: then show the cards again.
+  // A move or an undo by voice can empty the choice: then show the cards again.
   const choices = asking === 'secondChance' ? secondChanceTakers(game, p.id) : activePlayers(game);
   if (asking && choices.length > 0) {
     return (
@@ -131,6 +135,7 @@ function Pad({ g, scrollTo }: { g: GameControls; scrollTo: (id: number) => void 
         <Button small label="♥ 2nd chance" hint="Second Chance card" color="#C2456B" style={s.third} onPress={() => ask('secondChance')} />
       </View>
       <View style={s.keys}>
+        <Button label={mic.on ? '● Listening' : '🎤 Voice'} hint={mic.on ? 'Stop listening' : 'Start listening'} color={mic.on ? C.red : C.row} style={s.third} onPress={mic.toggle} />
         <Button label={`Stay: bank ${roundScore(p)}`} hint="Stay" color={C.green} disabled={game.flip3 !== null || !holdsCards(p)} style={s.stay} onPress={() => g.record([{ type: 'stay', player: p.id }])} />
       </View>
     </>
