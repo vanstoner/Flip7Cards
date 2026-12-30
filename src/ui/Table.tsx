@@ -1,7 +1,7 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { activePlayers, holdsCards, MODIFIERS, NUMBERS, roundScore, secondChanceTakers, total, type Action, type Player } from '../engine/game';
+import { activePlayers, dealerOf, holdsCards, MODIFIERS, NUMBERS, playerAfter, roundScore, secondChanceTakers, total, type Action, type Player } from '../engine/game';
 import { vocabulary } from '../engine/voice';
 import { Button, Hand, modifierLabel, NumberKey } from './parts';
 import { C } from './theme';
@@ -38,7 +38,7 @@ export function Table({ g }: { g: GameControls }) {
       <ScrollView ref={list} style={s.list} contentContainerStyle={s.rows}>
         {game.players.map((p) => (
           <View key={p.id} onLayout={(e) => rowY.current.set(p.id, e.nativeEvent.layout.y)}>
-            <Row p={p} current={p.id === g.current} leading={!playing && lead > 0 && total(p) === lead} onPress={() => g.choose(p.id)} disabled={!playing || p.status !== 'active' || game.flip3 !== null} />
+            <Row p={p} dealer={p.id === game.dealer} current={p.id === g.current} leading={!playing && lead > 0 && total(p) === lead} onPress={() => g.choose(p.id)} disabled={!playing || p.status !== 'active' || game.flip3 !== null} />
           </View>
         ))}
       </ScrollView>
@@ -50,16 +50,17 @@ export function Table({ g }: { g: GameControls }) {
   );
 }
 
-function Row({ p, current, leading, onPress, disabled }: { p: Player; current: boolean; leading: boolean; onPress: () => void; disabled: boolean }) {
+function Row({ p, dealer, current, leading, onPress, disabled }: { p: Player; dealer: boolean; current: boolean; leading: boolean; onPress: () => void; disabled: boolean }) {
   const badge = BADGE[p.status];
   const score = roundScore(p);
-  const say = `${p.name}, ${badge ? badge.text.toLowerCase() : current ? 'to play' : 'in'}, round ${score}, total ${total(p)}`;
+  const say = `${p.name}, ${badge ? badge.text.toLowerCase() : current ? 'to play' : 'in'}, round ${score}, total ${total(p)}${dealer ? ', dealer' : ''}`;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={say} accessibilityState={{ selected: current, disabled }} disabled={disabled} onPress={onPress}
       style={[s.row, current && s.rowCurrent, badge && s.rowOut, leading && s.rowLead]}>
       <View style={s.rowMain}>
         <View style={s.rowTop}>
           <Text numberOfLines={1} style={[s.name, p.status === 'bust' && s.struck]}>{p.name}</Text>
+          {dealer && <Text style={[s.badge, s.dealer]}>DEALER</Text>}
           {badge && <Text style={[s.badge, { backgroundColor: badge.color }]}>{badge.text}</Text>}
         </View>
         <View style={p.status === 'bust' && s.faded}><Hand player={p} /></View>
@@ -148,11 +149,13 @@ function Pad({ g, mic, scrollTo }: { g: GameControls; mic: { on: boolean; toggle
 function Over({ g }: { g: GameControls }) {
   const { game } = g;
   const winner = game.players.find((p) => p.id === game.winner);
+  const next = playerAfter(game, dealerOf(game)!.id);
   const tied = !winner && Math.max(...game.players.map(total)) >= game.target;
   return (
     <View style={s.ask}>
       <Text style={s.big}>{winner ? `${winner.name} wins!` : `Round ${game.round} done`}</Text>
       <Text style={s.sub}>{winner ? `${total(winner)} points in ${game.round} ${game.round === 1 ? 'round' : 'rounds'}` : tied ? 'A tie at the top: one more round decides it.' : `Playing to ${game.target}`}</Text>
+      {!winner && <Text style={s.sub}>{next.name} deals next. First card to {playerAfter(game, next.id).name}.</Text>}
       {winner ? (
         <>
           <Button label="Rematch" color={C.green} onPress={() => g.record([{ type: 'rematch' }])} />
@@ -177,6 +180,7 @@ const s = StyleSheet.create({
   struck: { textDecorationLine: 'line-through', color: C.soft },
   faded: { opacity: 0.55 },
   badge: { color: C.ink, fontSize: 11, fontWeight: '800', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, overflow: 'hidden' },
+  dealer: { backgroundColor: C.soft },
   scores: { alignItems: 'flex-end', justifyContent: 'center', marginLeft: 8 },
   total: { color: C.cream, fontSize: 24, fontWeight: '800', fontVariant: ['tabular-nums'] },
   round: { color: C.soft, fontSize: 12 },

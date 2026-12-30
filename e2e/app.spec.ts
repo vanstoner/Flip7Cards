@@ -46,6 +46,54 @@ test.describe('setup', () => {
   });
 });
 
+test.describe('seats and dealer', () => {
+  const seats = (page: Page) => page.getByTestId(/^seat-/).evaluateAll((all) => all.map((e) => e.querySelector('[aria-label^="Move "]')!.getAttribute('aria-label')!.slice(5)));
+  async function drag(page: Page, name: string, rows: number) {
+    const box = (await page.getByLabel(`Move ${name}`, { exact: true }).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + rows * 60, { steps: 8 });
+    await page.mouse.up();
+  }
+
+  test('drag to match the seats, choose who deals, undo both', async ({ page }) => {
+    await page.goto('/');
+    for (const n of ['Ann', 'Bob', 'Cat', 'Dan']) {
+      await page.getByLabel('Player name').fill(n);
+      await page.getByLabel('Player name').press('Enter');
+    }
+    await expect(page.getByText(/Dan deals first, so Ann gets the first card/)).toBeVisible();
+    await drag(page, 'Dan', -2);
+    expect(await seats(page)).toEqual(['Ann', 'Dan', 'Bob', 'Cat']);
+    await drag(page, 'Ann', 9); // past the end is the end
+    expect(await seats(page)).toEqual(['Dan', 'Bob', 'Cat', 'Ann']);
+    await page.getByRole('radio', { name: 'Bob deals first' }).click();
+    await expect(page.getByText(/Bob deals first, so Cat gets the first card/)).toBeVisible();
+    await button(page, 'Undo').click();
+    await button(page, 'Undo').click();
+    expect(await seats(page)).toEqual(['Ann', 'Dan', 'Bob', 'Cat']);
+  });
+
+  test('the deal passes down each round', async ({ page }) => {
+    await page.goto('/');
+    for (const n of ['Ann', 'Bob', 'Cat']) {
+      await page.getByLabel('Player name').fill(n);
+      await page.getByLabel('Player name').press('Enter');
+    }
+    await page.getByRole('radio', { name: 'Ann deals first' }).click();
+    await button(page, 'Start game').click();
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/dealer$/);
+    await expect(button(page, 'Card for Bob')).toBeVisible();
+    await cards(page, 1, 2, 3);
+    for (let i = 0; i < 3; i++) await button(page, 'Stay').click();
+    await expect(page.getByText('Bob deals next. First card to Cat.')).toBeVisible();
+    await button(page, 'Next round').click();
+    await expect(row(page, 'Bob')).toHaveAccessibleName(/dealer$/);
+    await expect(button(page, 'Card for Cat')).toBeVisible();
+  });
+});
+
 test.describe('table', () => {
   test('cards, modifiers, bust, stay, next round', async ({ page }) => {
     await start(page, ['Ann', 'Bob', 'Cat']);
@@ -75,7 +123,7 @@ test.describe('table', () => {
     await expect(page.getByText('Cat: flip 3 more')).toBeVisible();
     await expect(button(page, 'Stay')).toBeDisabled();
     await cards(page, 4, 5, 6);
-    await expect(row(page, 'Cat')).toHaveAccessibleName('Cat, to play, round 15, total 0');
+    await expect(row(page, 'Cat')).toHaveAccessibleName('Cat, to play, round 15, total 0, dealer');
   });
 
   test('second chance saves one duplicate', async ({ page }) => {
@@ -98,7 +146,7 @@ test.describe('table', () => {
     await expect(page.getByText('Ann wins!')).toBeVisible();
     await expect(page.getByText('141 points in 1 round')).toBeVisible();
     await button(page, 'Rematch').click();
-    await expect(row(page, 'Ann')).toHaveAccessibleName(/total 0$/);
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/total 0, dealer$/);
     await button(page, 'Undo').click();
     await expect(page.getByText('Ann wins!')).toBeVisible();
   });
