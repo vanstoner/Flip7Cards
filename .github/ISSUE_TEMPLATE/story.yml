@@ -1,0 +1,16 @@
+name: Story
+description: Something a player can see or do. No code until the criteria are filled in.
+title: "Story: "
+labels: [story]
+body:
+  - type: textarea
+    attributes: { label: Story, value: "As a ..., I want ..., so that ..." }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Acceptance criteria, description: "Numbered, testable, normal case first", value: "1. " }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Tests, description: "What proves each criterion" }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Out of scope }

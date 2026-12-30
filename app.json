@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Flip7Cards",
+    "slug": "flip7cards",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.vanstoner.flip7cards",
+      "supportsTablet": true,
+      "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "com.vanstoner.flip7cards",
+      "adaptiveIcon": {
+        "backgroundColor": "#123B4A",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      },
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"]
+    },
+    "web": { "favicon": "./assets/favicon.png" },
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Flip7Cards listens for card names while the mic button is on.",
+          "speechRecognitionPermission": "Flip7Cards turns spoken card names into scores.",
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+        }
+      ]
+    ]
+  }
+}
