@@ -1,7 +1,8 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { activePlayers, dealerOf, holdsCards, MODIFIERS, NUMBERS, playerAfter, roundScore, secondChanceTakers, total, type Action, type Player } from '../engine/game';
+import { activePlayers, dealerOf, holdsCards, MODIFIERS, NUMBERS, playerAfter, roundScore, secondChanceTakers, total, type Game, type Player } from '../engine/game';
+import type { Special } from '../engine/play';
 import { vocabulary } from '../engine/voice';
 import { Button, Hand, modifierLabel, NumberKey } from './parts';
 import { C } from './theme';
@@ -44,13 +45,13 @@ export function Table({ g }: { g: GameControls }) {
       </ScrollView>
       <View style={s.pad}>
         {g.message !== null && <Text accessibilityLiveRegion="polite" numberOfLines={2} style={s.message}>{g.message}</Text>}
-        {playing ? <Pad g={g} mic={voice} scrollTo={scrollTo} /> : <Over g={g} />}
+        {playing ? <Pad g={g} mic={voice} scrollTo={scrollTo} /> : <Over game={game} onNext={() => g.record([{ type: 'nextRound' }])} onRematch={() => g.record([{ type: 'rematch' }])} onChange={() => g.record([{ type: 'newGame' }])} />}
       </View>
     </View>
   );
 }
 
-function Row({ p, dealer, current, leading, onPress, disabled }: { p: Player; dealer: boolean; current: boolean; leading: boolean; onPress: () => void; disabled: boolean }) {
+export function Row({ p, dealer, current, leading, onPress, disabled }: { p: Player; dealer: boolean; current: boolean; leading: boolean; onPress: () => void; disabled: boolean }) {
   const badge = BADGE[p.status];
   const score = roundScore(p);
   const say = `${p.name}, ${badge ? badge.text.toLowerCase() : current ? 'to play' : 'in'}, round ${score}, total ${total(p)}${dealer ? ', dealer' : ''}`;
@@ -73,23 +74,22 @@ function Row({ p, dealer, current, leading, onPress, disabled }: { p: Player; de
   );
 }
 
-type Asking = Action | 'secondChance';
-const ASK: Record<Asking, string> = { freeze: 'Freeze who?', flip3: 'Who flips three?', secondChance: 'Give Second Chance to?' };
+export const ASK: Record<Special, string> = { freeze: 'Freeze who?', flip3: 'Who flips three?', secondChance: 'Give Second Chance to?' };
 
 function Pad({ g, mic, scrollTo }: { g: GameControls; mic: { on: boolean; toggle: () => void }; scrollTo: (id: number) => void }) {
   const { game, current } = g;
-  const [asking, setAsking] = useState<Asking | null>(null);
+  const [asking, setAsking] = useState<Special | null>(null);
   const p = game.players.find((x) => x.id === current);
   if (!p) return null;
 
-  const ask = (action: Asking) => {
+  const ask = (action: Special) => {
     if (action === 'secondChance' && !p.secondChance) { g.record([{ type: 'secondChance', player: p.id, to: p.id }]); return; }
     const able = action === 'secondChance' ? secondChanceTakers(game, p.id) : activePlayers(game);
     if (able.length === 0) g.record([{ type: 'secondChance', player: p.id, to: null }]);
     else if (able.length === 1) give(action, able[0]!.id);
     else setAsking(action);
   };
-  const give = (action: Asking, to: number) => {
+  const give = (action: Special, to: number) => {
     setAsking(null);
     g.record([{ type: action, player: p.id, to }]);
   };
@@ -146,8 +146,7 @@ function Pad({ g, mic, scrollTo }: { g: GameControls; mic: { on: boolean; toggle
   );
 }
 
-function Over({ g }: { g: GameControls }) {
-  const { game } = g;
+export function Over({ game, onNext, onRematch, onChange, change = 'Change players' }: { change?: string; game: Game; onNext: () => void; onRematch: () => void; onChange: () => void }) {
   const winner = game.players.find((p) => p.id === game.winner);
   const next = playerAfter(game, dealerOf(game)!.id);
   const tied = !winner && Math.max(...game.players.map(total)) >= game.target;
@@ -158,10 +157,10 @@ function Over({ g }: { g: GameControls }) {
       {!winner && <Text style={s.sub}>{next.name} deals next. First card to {playerAfter(game, next.id).name}.</Text>}
       {winner ? (
         <>
-          <Button label="Rematch" color={C.green} onPress={() => g.record([{ type: 'rematch' }])} />
-          <Button label="Change players" onPress={() => g.record([{ type: 'newGame' }])} />
+          <Button label="Rematch" color={C.green} onPress={onRematch} />
+          <Button label={change} onPress={onChange} />
         </>
-      ) : <Button label={`Start round ${game.round + 1}`} hint="Next round" color={C.green} onPress={() => g.record([{ type: 'nextRound' }])} />}
+      ) : <Button label={`Start round ${game.round + 1}`} hint="Next round" color={C.green} onPress={onNext} />}
     </View>
   );
 }

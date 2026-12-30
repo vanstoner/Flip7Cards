@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { MIN_PLAYERS, TARGETS } from '../engine/game';
-import { Button } from './parts';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { MIN_PLAYERS } from '../engine/game';
+import { Button, Targets } from './parts';
 import { Seats } from './Seats';
 import { C } from './theme';
 import type { GameControls } from './useGame';
@@ -41,15 +41,7 @@ export function Setup({ g }: { g: GameControls }) {
         <Seats g={g} onDrag={setDragging} />
       </ScrollView>
       <View style={s.foot}>
-        <Text style={s.label}>First to</Text>
-        <View style={s.targets}>
-          {TARGETS.map((t) => (
-            <Pressable key={t} accessibilityRole="radio" accessibilityLabel={`${t} points`} accessibilityState={{ checked: t === target }} aria-checked={t === target}
-              onPress={() => { if (t !== target) g.record([{ type: 'setTarget', target: t }]); }} style={[s.target, t === target && s.targetOn]}>
-              <Text style={[s.targetText, t === target && { color: C.ink }]}>{t}</Text>
-            </Pressable>
-          ))}
-        </View>
+        <Targets target={target} onChange={(t) => g.record([{ type: 'setTarget', target: t }])} />
         <Button label={short > 0 ? `Add ${short} more to start` : 'Start game'} disabled={short > 0} color={C.green} onPress={() => g.record([{ type: 'start' }])} style={s.start} />
         <Text style={s.small}>Unofficial. Not affiliated with the makers of Flip 7.</Text>
       </View>
@@ -66,11 +58,6 @@ const s = StyleSheet.create({
   add: { minWidth: 80 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   foot: { padding: 16, gap: 10, backgroundColor: C.panel },
-  label: { color: C.soft, fontSize: 15, fontWeight: '600' },
-  targets: { flexDirection: 'row', gap: 8 },
-  target: { flex: 1, minHeight: 48, borderRadius: 12, borderWidth: 2, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
-  targetOn: { backgroundColor: C.gold, borderColor: C.gold },
-  targetText: { color: C.cream, fontSize: 19, fontWeight: '800' },
   start: { minHeight: 56 },
   small: { color: C.soft, fontSize: 12, textAlign: 'center' },
 });
