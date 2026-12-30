@@ -6,7 +6,7 @@ const start = (...names: string[]): Move[] => [...names.map((name): Move => ({ t
 const game = replay(start('Ann', 'Sam', 'Player 2'));
 const say = (text: string, g = game, current: number | null = 1) => {
   const h = interpret(text, g, current);
-  if (h.kind !== 'moves') return h.kind === 'undo' ? 'undo' : `? ${h.why}`;
+  if (h.kind !== 'moves') return h.kind === 'unclear' ? `? ${h.why}` : h.kind;
   return h.moves.map((m) => ('card' in m ? `${m.player}:${m.card}` : 'to' in m ? `${m.player}:${m.type}>${m.to}` : 'player' in m ? `${m.player}:${m.type}` : m.type)).join(' ');
 };
 
@@ -54,18 +54,26 @@ describe('actions', () => {
     const last = replay([...start('Ann', 'Sam'), { type: 'number', player: 1, card: 5 }, { type: 'number', player: 2, card: 3 }, { type: 'stay', player: 1 }]);
     expect(say('freeze', last, 2)).toBe('2:freeze>2');
   });
-  test('next round, only once the round is over', () => {
-    expect(say('next round')).toMatch(/not over/);
+  test('between rounds nothing is heard', () => {
     const over = replay([...start('Ann', 'Sam'), ...[1, 2].flatMap((p): Move[] => [{ type: 'number', player: p, card: 5 }, { type: 'stay', player: p }])]);
-    expect(say('next round', over, null)).toBe('nextRound');
+    for (const text of ['next round', 'seven', 'Sam seven']) expect(say(text, over, null)).toBe('ignored');
   });
 });
 
 describe('never guesses', () => {
-  test.each(['I want to go for seven', 'seven bananas', 'Dave seven', '', 'and the', 'Sam', 'plus five', 'undo seven'])('%s', (text) =>
+  test.each(['I want to go for seven', 'seven bananas', 'Dave seven', 'plus five', 'undo seven', 'freeze the peas', 'double trouble'])('%s', (text) =>
     expect(say(text)).toMatch(/^\?/));
   test('a refused card refuses the whole phrase', () => {
     expect(say('seven seven nine')).toMatch(/out of this round/);
     expect(say('plus four plus four')).toMatch(/already has/);
   });
+});
+
+describe('table talk is ignored', () => {
+  test.each([
+    '', 'and the', 'Sam', 'whose turn is it', 'pass the crisps please', 'Sam is winning', 'Player 2 is winning',
+    'I want to go', 'for free', 'and for the', 'Sam went to bed', 'oh', 'oh no', 'stay for tea', 'next round',
+  ])('%s', (text) => expect(say(text)).toBe('ignored'));
+  test('a clean command that is not allowed still says why', () => expect(say('stick')).toMatch(/needs a card/));
+  test('oh before a card is only a sigh', () => expect(say('oh seven')).toBe('1:7'));
 });

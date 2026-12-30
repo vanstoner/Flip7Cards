@@ -128,12 +128,13 @@ export function useGame() {
   /** Try each way the recogniser heard it; the first that makes sense wins. */
   const hear = useCallback((alternatives: string[]) => {
     const state = replay(latest.current);
+    // Table talk stays silent: a reason is shown only if the best guess named a card.
     let first: string | null = null;
-    for (const text of alternatives) {
+    for (const [i, text] of alternatives.entries()) {
       const h = interpret(text, state, currentId(state));
       if (h.kind === 'undo') { undo(); setMessage('Heard “undo”'); return; }
       if (h.kind === 'moves') { if (record(h.moves)) setMessage(`Heard “${text.trim()}”`); return; }
-      first ??= `Heard “${text.trim()}”. ${h.why}`;
+      if (i === 0 && h.kind === 'unclear') first = `Heard “${text.trim()}”. ${h.why}`;
     }
     if (first) { setMessage(first); buzz('bad'); }
   }, [currentId, record, undo]);

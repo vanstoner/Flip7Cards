@@ -14,10 +14,11 @@ const RETRY_MS = 250;
 const QUICK_MS = 1000;
 const MAX_QUICK_ENDS = 4;
 
-/** Mic on/off. While on, listening restarts after every phrase or silence. */
+/** Mic on/off. While on, listening restarts after every phrase or silence. Only `toggle` turns it on. */
 export function useVoice(hints: string[], onPhrase: (alternatives: string[]) => void, onProblem: (why: string) => void) {
   const [on, setOn] = useState(false);
   const wanted = useRef(false);
+  const stops = useRef(0);
   const startedAt = useRef(0);
   const quickEnds = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -25,6 +26,7 @@ export function useVoice(hints: string[], onPhrase: (alternatives: string[]) => 
   useEffect(() => { hintsRef.current = hints; }, [hints]);
 
   const stop = useCallback(() => {
+    stops.current++;
     wanted.current = false;
     setOn(false);
     if (timer.current) clearTimeout(timer.current);
@@ -45,10 +47,12 @@ export function useVoice(hints: string[], onPhrase: (alternatives: string[]) => 
   }, []);
 
   const start = useCallback(async () => {
+    const asked = stops.current;
     try {
       if (!Speech.isRecognitionAvailable()) { onProblem(STOP_ON['service-not-allowed']!); return; }
       const { granted } = await Speech.requestPermissionsAsync();
       if (!granted) { onProblem(STOP_ON['not-allowed']!); return; }
+      if (stops.current !== asked) return; // stopped while the phone was asking permission
       wanted.current = true;
       quickEnds.current = 0;
       setOn(true);
