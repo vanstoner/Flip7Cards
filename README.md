@@ -19,7 +19,8 @@ open it. `beta` is the newest pull request; it installs beside the released app 
 - **Stay** and **Freeze** bank the score at once. Seven different numbers ends the round, with 15 extra.
 - **Undo** steps back as far as you like, through rounds and into setup.
 - **Voice:** tap the mic and say "seven", "Sam seven", "plus four", "times two", "stick", "freeze Sam",
-  "flip three Bob", "second chance", "undo" or "next round". A phrase it does not fully understand changes nothing.
+  "flip three Bob", "second chance" or "undo". Table talk is ignored, and a phrase it does not fully understand
+  changes nothing. The mic goes off when the round ends: tap it again for the next one.
 
 A tie at the target plays another round (the rulebook does not cover ties).
 

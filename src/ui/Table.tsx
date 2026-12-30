@@ -24,6 +24,9 @@ export function Table({ g }: { g: GameControls }) {
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const rowY = useRef(new Map<number, number>());
   const playing = game.phase === 'playing';
+  // Off between rounds, and off until tapped again.
+  const { stop } = voice;
+  useEffect(() => { if (!playing) stop(); }, [playing, stop]);
   const { current } = g;
   const scrollTo = useCallback((id: number) => list.current?.scrollTo({ y: Math.max(0, (rowY.current.get(id) ?? 0) - 10), animated: true }), []);
   // With a big table, bring whoever is next into view.

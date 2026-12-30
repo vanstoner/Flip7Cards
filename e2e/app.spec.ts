@@ -163,4 +163,37 @@ test.describe('voice', () => {
     await button(page, 'Stop listening').click();
     await expect(button(page, 'Start listening')).toBeVisible();
   });
+
+  test('table talk leaves no trace', async ({ page }) => {
+    await fake(page);
+    await start(page, ['Ann', 'Sam']);
+    await button(page, 'Start listening').click();
+    await say(page, 'pass the crisps', 'past the crisps');
+    await say(page, 'I want to go');
+    await expect(page.getByText(/Heard/)).toHaveCount(0);
+    await expect(button(page, 'Card for Ann')).toBeVisible();
+    await expect(button(page, 'Stop listening')).toBeVisible(); // still on
+  });
+
+  test('the mic goes off with the round and only a tap turns it on', async ({ page }) => {
+    await fake(page);
+    await start(page, ['Ann', 'Sam']);
+    await button(page, 'Start listening').click();
+    await say(page, 'Ann five');
+    await say(page, 'Sam six');
+    await say(page, 'stick');
+    await say(page, 'stick');
+    await expect(page.getByText('Round 1 done')).toBeVisible();
+    await say(page, 'seven');
+    await button(page, 'Undo').click(); // back into the round
+    await expect(button(page, 'Start listening')).toBeVisible();
+    await button(page, 'Stay').click();
+    await button(page, 'Next round').click();
+    await expect(button(page, 'Start listening')).toBeVisible();
+    await say(page, 'seven');
+    await expect(row(page, 'Sam')).toHaveAccessibleName(/round 0/);
+    await button(page, 'Start listening').click();
+    await say(page, 'Sam seven');
+    await expect(row(page, 'Sam')).toHaveAccessibleName(/round 7/);
+  });
 });

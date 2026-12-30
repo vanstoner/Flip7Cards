@@ -10,7 +10,7 @@ the only approver.
    Undo drops the last move. A new action is a new `Move`, never a side effect on state.
 2. **The engine is pure TypeScript.** No React, React Native, Expo, clock or randomness (lint enforces it).
 3. **Rules follow the publisher's ruleset 3.1.** Our one ruling: a tie at the target plays another round.
-4. **Voice never guesses.** A phrase with an unknown word changes nothing.
+4. **Voice never guesses.** A phrase with an unknown word changes nothing; one naming no card is ignored.
 5. **No accounts, analytics or network calls of our own.** Names stay on the device.
 6. **No publisher artwork or logo.** Card designs are ours; the "unofficial" note stays.
 
