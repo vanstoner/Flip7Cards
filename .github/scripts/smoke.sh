@@ -11,7 +11,7 @@ fail() {
 }
 adb install -r "$APK" || fail "the APK did not install"
 adb logcat -c
-adb shell monkey -p "$ID" -c android.intent.category.LAUNCHER 1 > /dev/null || fail "$ID has no launcher activity"
+adb shell monkey --pct-syskeys 0 -p "$ID" -c android.intent.category.LAUNCHER 1 > /dev/null || fail "$ID has no launcher activity"
 for _ in $(seq 1 30); do
   sleep 2
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
