@@ -1,9 +1,10 @@
 # Flip7Cards
 
-A fast, tap-or-talk scorer for games of Flip 7, for Android and iOS.
+A fast, tap-or-talk scorer for games of Flip 7, for Android and iOS. Or play against three computer
+characters with no cards at all.
 
 Unofficial fan project. Not affiliated with or endorsed by USAopoly, Inc. / The Op,
-who own the Flip 7 trademark. You need the real card game to play.
+who own the Flip 7 trademark. Scoring needs the real card game.
 
 ## Install on Android
 
@@ -27,6 +28,12 @@ open it. `beta` is the newest pull request; it installs beside the released app 
   changes nothing. The mic goes off when the round ends: tap it again for the next one.
 
 A tie at the target plays another round (the rulebook does not cover ties).
+
+## Playing the computer
+
+You against Clara, who banks early, Sid, who plays the odds, and Rex, who loves a risk. Cards come from the full
+94-card deck, and used ones stay out until it runs out. Flip or stay; you choose who gets your action cards.
+There is no undo here, because it would show the next card. Finished games have their own page in Stats.
 
 ## Privacy
 

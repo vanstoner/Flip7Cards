@@ -216,6 +216,22 @@ export function apply(g: Game, m: Move): Game {
 
 export const replay = (moves: readonly Move[]): Game => moves.reduce(apply, newGame);
 
+/** Moves read from storage: all of them, or none if any is damaged or not legal now. */
+export function legalMoves(list: unknown): Move[] {
+  if (!Array.isArray(list)) return [];
+  try {
+    let state = newGame;
+    for (const m of list as Move[]) {
+      const next = apply(state, m);
+      if (next === state) return [];
+      state = next;
+    }
+    return list as Move[];
+  } catch {
+    return [];
+  }
+}
+
 function freshPlayer(id: number, name: string): Player {
   return { id, name, numbers: [], modifiers: [], secondChance: false, status: 'active', bustOn: null, banked: 0, bestBefore: 0 };
 }

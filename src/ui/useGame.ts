@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import { apply, currentPlayer, newGame, refusal, replay, type Move } from '../engine/game';
+import { apply, currentPlayer, legalMoves, refusal, replay, type Move } from '../engine/game';
 import { resultOf, trim } from '../engine/history';
 import { interpret } from '../engine/voice';
 import type { History } from './useHistory';
@@ -13,7 +13,7 @@ const MAX_NAMES = 24;
 /** Past this, opening the app drops the moves of earlier games. */
 const MAX_MOVES = 1500;
 
-const buzz = (kind: 'tap' | 'bad' | 'good') => {
+export const buzz = (kind: 'tap' | 'bad' | 'good') => {
   if (Platform.OS === 'web') return;
   const run = kind === 'tap'
     ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
@@ -21,18 +21,9 @@ const buzz = (kind: 'tap' | 'bad' | 'good') => {
   run.catch(() => {});
 };
 
-/** Moves from storage, or none if they are missing, damaged or no longer legal. */
 function parseMoves(raw: string | null): Move[] {
   try {
-    const moves: unknown = JSON.parse(raw ?? '[]');
-    if (!Array.isArray(moves)) return [];
-    let state = newGame;
-    for (const m of moves as Move[]) {
-      const next = apply(state, m);
-      if (next === state) return [];
-      state = next;
-    }
-    return moves as Move[];
+    return legalMoves(JSON.parse(raw ?? '[]'));
   } catch {
     return [];
   }

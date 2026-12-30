@@ -1,11 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
+import { replay } from '../src/engine/game';
+import { flip, give, newPlay, nextRound, step, takers, yourCall, type Play } from '../src/engine/play';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const row = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^${name}, `) });
 const cards = async (page: Page, ...ns: number[]) => { for (const n of ns) await button(page, `Card ${n}`).click(); };
 
-async function start(page: Page, names: string[], target?: number) {
+async function open(page: Page, mode = 'Score a game') {
   await page.goto('/');
+  await button(page, mode).click();
+}
+async function start(page: Page, names: string[], target?: number) {
+  await open(page);
   for (const n of names) {
     await page.getByLabel('Player name').fill(n);
     await page.getByLabel('Player name').press('Enter');
@@ -16,7 +22,7 @@ async function start(page: Page, names: string[], target?: number) {
 
 test.describe('setup', () => {
   test('type and return, keyboard stays, default names, duplicates refused, remove', async ({ page }) => {
-    await page.goto('/');
+    await open(page);
     await expect(page.getByText('Flip7Cards', { exact: true })).toBeVisible();
     await expect(page.getByRole('radio', { name: '200 points' })).toBeChecked();
     const name = page.getByLabel('Player name');
@@ -41,7 +47,7 @@ test.describe('setup', () => {
     await start(page, ['Ann', 'Bob'], 100);
     await cards(page, 5);
     await page.reload();
-    await expect(page.getByText('Round 1 · to 100')).toBeVisible();
+    await expect(page.getByText('First to 100')).toBeVisible();
     await expect(row(page, 'Ann')).toHaveAccessibleName(/round 5/);
   });
 });
@@ -58,7 +64,7 @@ test.describe('seats and dealer', () => {
   }
 
   test('drag to match the seats, choose who deals, undo both', async ({ page }) => {
-    await page.goto('/');
+    await open(page);
     for (const n of ['Ann', 'Bob', 'Cat', 'Dan']) {
       await page.getByLabel('Player name').fill(n);
       await page.getByLabel('Player name').press('Enter');
@@ -76,7 +82,7 @@ test.describe('seats and dealer', () => {
   });
 
   test('the deal passes down each round', async ({ page }) => {
-    await page.goto('/');
+    await open(page);
     for (const n of ['Ann', 'Bob', 'Cat']) {
       await page.getByLabel('Player name').fill(n);
       await page.getByLabel('Player name').press('Enter');
@@ -218,6 +224,103 @@ test.describe('history and stats', () => {
     await button(page, 'Yes, abort').click();
     await button(page, 'Stats').click();
     await expect(page.getByText(/No finished games yet/)).toBeVisible();
+  });
+});
+
+test.describe('play', () => {
+  /** Play on, never staying, until `until` or the end. */
+  function run(play: Play, until: (p: Play) => boolean) {
+    while (!until(play) && replay(play.moves).phase !== 'gameOver') {
+      const g = replay(play.moves);
+      play = g.phase === 'roundOver' ? nextRound(play) : !yourCall(play, g) ? step(play)
+        : play.asking ? give(play, takers(g, g.players[0]!, play.asking)[0]!) : flip(play);
+    }
+    return play;
+  }
+  /** Open the app on a saved game. */
+  const resume = async (page: Page, play: Play) => {
+    await page.addInitScript((p) => {
+      if (localStorage.getItem('flip7cards.play.v1')) return;
+      localStorage.setItem('flip7cards.mode.v1', 'play');
+      localStorage.setItem('flip7cards.play.v1', JSON.stringify({ me: 'Ann', target: 100, play: p }));
+    }, play);
+    await page.goto('/');
+  };
+
+  test('start, get a first card, play a round, no undo', async ({ page }) => {
+    await page.clock.install();
+    await open(page, 'Play the computer');
+    await page.getByLabel('Your name').fill('Ann');
+    await page.getByRole('radio', { name: '100 points' }).click();
+    await button(page, 'Deal').click();
+    await expect(page.getByText('First to 100')).toBeVisible();
+    await expect(button(page, 'Undo')).toHaveCount(0);
+    const over = page.getByText('Round 1 done');
+    for (let i = 0; i < 150 && !(await over.isVisible()); i++) {
+      if (await button(page, 'Give to Clara').isVisible()) await button(page, 'Give to Clara').click();
+      else if (await page.getByRole('button', { name: /^Give to/ }).first().isVisible()) await page.getByRole('button', { name: /^Give to/ }).first().click();
+      else if (await button(page, 'Stay').isEnabled()) await button(page, 'Stay').click();
+      await page.clock.runFor(1000);
+    }
+    await expect(over).toBeVisible();
+    for (const n of ['Clara', 'Sid', 'Rex']) await expect(row(page, n)).toHaveAccessibleName(/stayed|frozen|bust|flip 7/);
+    await button(page, 'Next round').click();
+    await expect(page.getByText('Round 2', { exact: true }).first()).toBeVisible();
+  });
+
+  test('a card to give away waits for me, through a reload', async ({ page }) => {
+    let seed = 1;
+    const deal = () => run(newPlay(seed, 'Ann', 100), (p) => p.asking !== null);
+    while (!deal().asking) seed++;
+    const play = deal();
+    await resume(page, play);
+    const choices = page.getByRole('button', { name: /^Give to/ });
+    await expect(choices.first()).toBeVisible();
+    const names = await choices.count();
+    await page.reload();
+    await expect(choices).toHaveCount(names);
+    await choices.first().click();
+    await expect(page.getByText(/^Ann (gives|takes)/)).toBeVisible();
+  });
+
+  test('a finished game counts, apart from scored games', async ({ page }) => {
+    // One step short of the end, on a step that is not mine.
+    let seed = 1;
+    const last = (p: Play) => !yourCall(p) && replay(p.moves).phase === 'playing' && replay(step(p).moves).phase === 'gameOver';
+    while (!last(run(newPlay(seed, 'Ann', 100), last))) seed++;
+    const play = run(newPlay(seed, 'Ann', 100), last);
+    await resume(page, play);
+    await expect(page.getByText(/ wins!$/)).toBeVisible({ timeout: 5000 });
+    await expect(button(page, 'Rematch')).toBeVisible();
+    await button(page, 'Change name or target').click();
+    await button(page, 'Stats').click();
+    await expect(page.getByLabel(/^Ann: won [01] of 1/)).toBeVisible();
+    await page.getByRole('tab', { name: 'Scored games' }).click();
+    await expect(page.getByText(/No finished games yet/)).toBeVisible();
+  });
+
+  test('fits a small phone', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await resume(page, run(newPlay(3, 'Ann', 100), (p) => yourCall(p) && !p.asking));
+    for (const name of ['Home', 'Abort game', 'Flip a card', 'Stay']) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+    for (const n of ['Ann', 'Rex']) await expect(row(page, n)).toBeInViewport({ ratio: 1 });
+  });
+
+  test('each mode keeps its own game, and the app reopens in the last one', async ({ page }) => {
+    await start(page, ['Ann', 'Bob']);
+    await cards(page, 5);
+    await button(page, 'Home').click();
+    await expect(page.getByText('Game in progress: carry on')).toHaveCount(1);
+    await button(page, 'Play the computer').click();
+    await button(page, 'Deal').click();
+    await page.reload();
+    await expect(row(page, 'Clara')).toBeVisible();
+    await button(page, 'Abort game').click();
+    await button(page, 'Yes, abort').click();
+    await expect(button(page, 'Deal')).toBeVisible();
+    await button(page, 'Home').click();
+    await button(page, 'Score a game').click();
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/round 5/);
   });
 });
 
