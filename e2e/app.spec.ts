@@ -127,3 +127,40 @@ test.describe('table', () => {
     await expect(row(page, 'Gus')).toBeInViewport({ ratio: 1 });
   });
 });
+
+test.describe('voice', () => {
+  // A stand-in for the browser's recogniser: window.say() delivers a phrase.
+  const fake = (page: Page) => page.addInitScript(() => {
+    class Recognition extends EventTarget {
+      start() { (window as never as { mic: Recognition }).mic = this; this.dispatchEvent(new Event('start')); }
+      stop() { this.dispatchEvent(new Event('end')); }
+      abort() { this.dispatchEvent(new Event('end')); }
+    }
+    const w = window as never as Record<string, unknown>;
+    w.SpeechRecognition = w.webkitSpeechRecognition = Recognition;
+    w.say = (...heard: string[]) => {
+      const result = Object.assign(heard.map((transcript) => ({ transcript, confidence: 1 })), { isFinal: true });
+      (w.mic as Recognition).dispatchEvent(Object.assign(new Event('result'), { results: [result], resultIndex: 0 }));
+    };
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => ({ getTracks: () => [] }) } });
+  });
+  const say = (page: Page, ...heard: string[]) => page.evaluate((h) => (window as never as { say: (...x: string[]) => void }).say(...h), heard);
+
+  test('phrases score, unclear ones change nothing, undo by voice', async ({ page }) => {
+    await fake(page);
+    await start(page, ['Ann', 'Sam']);
+    await button(page, 'Start listening').click();
+    await expect(button(page, 'Stop listening')).toBeVisible();
+    await say(page, 'Sam seven plus four');
+    await expect(row(page, 'Sam')).toHaveAccessibleName(/round 11/);
+    await say(page, 'seven bananas');
+    await expect(page.getByText(/Did not understand “bananas”/)).toBeVisible();
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/round 0/);
+    await say(page, 'an mate', 'Ann ate'); // the second guess makes sense
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/round 8/);
+    await say(page, 'undo');
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/round 0/);
+    await button(page, 'Stop listening').click();
+    await expect(button(page, 'Start listening')).toBeVisible();
+  });
+});
