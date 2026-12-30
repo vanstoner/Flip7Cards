@@ -3,11 +3,15 @@ import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { apply, currentPlayer, newGame, refusal, replay, type Move } from '../engine/game';
+import { resultOf, trim } from '../engine/history';
 import { interpret } from '../engine/voice';
+import type { History } from './useHistory';
 
 const GAME_KEY = 'flip7cards.game.v1';
 const NAMES_KEY = 'flip7cards.names.v1';
 const MAX_NAMES = 24;
+/** Past this, opening the app drops the moves of earlier games. */
+const MAX_MOVES = 1500;
 
 const buzz = (kind: 'tap' | 'bad' | 'good') => {
   if (Platform.OS === 'web') return;
@@ -43,7 +47,7 @@ function parseNames(raw: string | null): string[] {
   }
 }
 
-export function useGame() {
+export function useGame({ add: keep, takeBack }: History) {
   const [moves, setMoves] = useState<Move[]>([]);
   const [knownNames, setKnownNames] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -63,6 +67,7 @@ export function useGame() {
       .then(([g, n]) => {
         if (!live) return;
         latest.current = parseMoves(g);
+        if (latest.current.length > MAX_MOVES) latest.current = trim(latest.current);
         setMoves(latest.current);
         setKnownNames(parseNames(n));
         setLoaded(true);
@@ -115,15 +120,19 @@ export function useGame() {
       });
     }
     commit([...latest.current, ...added], autoNext ? null : actor);
+    const result = before.phase === 'gameOver' ? null : resultOf(state, 'score', Date.now());
+    if (result) keep(result);
     return true;
-  }, [autoNext, commit]);
+  }, [autoNext, commit, keep]);
 
   const undo = useCallback(() => {
     const undone = latest.current.at(-1);
     if (!undone) return;
     buzz('tap');
+    const wasOver = replay(latest.current).phase === 'gameOver';
     commit(latest.current.slice(0, -1), 'player' in undone ? undone.player : null);
-  }, [commit]);
+    if (wasOver) takeBack('score'); // only the winning move leads there, so the win is undone
+  }, [commit, takeBack]);
 
   /** Try each way the recogniser heard it; the first that makes sense wins. */
   const hear = useCallback((alternatives: string[]) => {

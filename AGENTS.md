@@ -8,6 +8,7 @@ the only approver.
 
 1. **State is a fold over the list of moves** (`src/engine`). No score, turn or status is stored.
    Undo drops the last move. A new action is a new `Move`, never a side effect on state.
+   Finished games are the one record kept apart (`history.ts`): undoing a win takes its game out.
 2. **The engine is pure TypeScript.** No React, React Native, Expo, clock or randomness (lint enforces it).
 3. **Rules follow the publisher's ruleset 3.1.** Our one ruling: a tie at the target plays another round.
 4. **Voice never guesses.** A phrase with an unknown word changes nothing; one naming no card is ignored.
