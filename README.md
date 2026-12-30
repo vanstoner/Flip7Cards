@@ -20,6 +20,8 @@ open it. `beta` is the newest pull request; it installs beside the released app 
 - **A second copy of a number** busts the player for the round, unless they hold a Second Chance.
 - **Stay** and **Freeze** bank the score at once. Seven different numbers ends the round, with 15 extra.
 - **Undo** steps back as far as you like, through rounds and into setup.
+- **Abort** drops a game without counting it. **Stats** keeps every finished game, with wins, highest bank and
+  highest finish for each name.
 - **Voice:** tap the mic and say "seven", "Sam seven", "plus four", "times two", "stick", "freeze Sam",
   "flip three Bob", "second chance" or "undo". Table talk is ignored, and a phrase it does not fully understand
   changes nothing. The mic goes off when the round ends: tap it again for the next one.

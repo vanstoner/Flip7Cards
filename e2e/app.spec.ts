@@ -176,6 +176,51 @@ test.describe('table', () => {
   });
 });
 
+test.describe('history and stats', () => {
+  const win = async (page: Page) => { // Ann, with Auto next off: 6+7+8+9+10+11+12, doubled, +15
+    await page.getByRole('switch', { name: 'Auto next player' }).click();
+    await button(page, 'Times 2').click();
+    await cards(page, 12, 11, 10, 9, 8, 7, 6);
+    await expect(page.getByText('Ann wins!')).toBeVisible();
+  };
+
+  test('abort asks first, does not count, and undoes', async ({ page }) => {
+    await start(page, ['Ann', 'Bob']);
+    await cards(page, 5);
+    await button(page, 'Abort game').click();
+    await button(page, 'Keep playing').click();
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/round 5/);
+    await button(page, 'Abort game').click();
+    await button(page, 'Yes, abort').click();
+    await expect(page.getByText(/aborted and not counted/)).toBeVisible();
+    await button(page, 'Stats').click();
+    await expect(page.getByText(/No finished games yet/)).toBeVisible();
+    await button(page, 'Done').click();
+    await button(page, 'Undo').click();
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/round 5/);
+  });
+
+  test('a finished game is kept through a reload; undoing the win takes it out', async ({ page }) => {
+    await start(page, ['Ann', 'Bob'], 100);
+    await win(page);
+    await button(page, 'Undo').click();
+    await cards(page, 6); // won again: still one game
+    await button(page, 'New game').click();
+    await page.reload();
+    await button(page, 'Stats').click();
+    await expect(page.getByLabel('Ann: won 1 of 1, highest bank 141, highest finish 141')).toBeVisible();
+    await expect(page.getByLabel('Bob: won 0 of 1, highest bank 0, highest finish 0')).toBeVisible();
+    await expect(page.getByText('Ann won')).toHaveCount(1);
+    await button(page, 'Done').click();
+    await button(page, 'Undo').click(); // back to the win
+    await button(page, 'Undo').click(); // and before it
+    await button(page, 'Abort game').click();
+    await button(page, 'Yes, abort').click();
+    await button(page, 'Stats').click();
+    await expect(page.getByText(/No finished games yet/)).toBeVisible();
+  });
+});
+
 test.describe('voice', () => {
   // A stand-in for the browser's recogniser: window.say() delivers a phrase.
   const fake = (page: Page) => page.addInitScript(() => {

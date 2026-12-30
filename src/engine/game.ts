@@ -41,6 +41,8 @@ export interface Player {
   bustOn: NumberCard | null;
   /** Total from finished rounds. */
   banked: number;
+  /** Highest score banked in one finished round of this game. */
+  bestBefore: number;
 }
 
 export interface Game {
@@ -74,6 +76,9 @@ export function roundScore(p: Pick<Player, 'numbers' | 'modifiers' | 'status'>):
 export function total(p: Player): number {
   return p.banked + (p.status === 'active' ? 0 : roundScore(p));
 }
+
+/** Highest score banked in one round of this game, this round included. */
+export const best = (p: Player) => Math.max(p.bestBefore, p.status === 'active' ? 0 : roundScore(p));
 
 const isActive = (p: Player) => p.status === 'active';
 export const activePlayers = (g: Game) => g.players.filter(isActive);
@@ -212,11 +217,11 @@ export function apply(g: Game, m: Move): Game {
 export const replay = (moves: readonly Move[]): Game => moves.reduce(apply, newGame);
 
 function freshPlayer(id: number, name: string): Player {
-  return { id, name, numbers: [], modifiers: [], secondChance: false, status: 'active', bustOn: null, banked: 0 };
+  return { id, name, numbers: [], modifiers: [], secondChance: false, status: 'active', bustOn: null, banked: 0, bestBefore: 0 };
 }
 
 function deal(g: Game, round: number, dealer: number): Game {
-  const players = g.players.map((p) => ({ ...freshPlayer(p.id, p.name), banked: round === 1 ? 0 : total(p) }));
+  const players = g.players.map((p) => ({ ...freshPlayer(p.id, p.name), ...(round > 1 && { banked: total(p), bestBefore: best(p) }) }));
   const turn = players.findIndex((p) => p.id === playerAfter(g, dealer).id);
   return { ...g, phase: 'playing', round, players, dealer, turn, flip3: null, winner: null };
 }
