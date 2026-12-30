@@ -15,6 +15,8 @@ export const MIN_PLAYERS = 2;
 export type Move =
   | { type: 'addPlayer'; name: string }
   | { type: 'removePlayer'; player: number }
+  | { type: 'movePlayer'; player: number; to: number } // to: place in the list, from 0
+  | { type: 'setDealer'; player: number }
   | { type: 'setTarget'; target: Target }
   | { type: 'start' }
   | { type: 'number'; player: number; card: NumberCard }
@@ -44,7 +46,10 @@ export interface Player {
 export interface Game {
   phase: 'setup' | 'playing' | 'roundOver' | 'gameOver';
   target: Target;
+  /** In seating order. */
   players: Player[];
+  /** Who deals this round. Null in setup until chosen: see dealerOf. */
+  dealer: number | null;
   round: number;
   /** Index in players of whose turn it is; -1 unless playing. */
   turn: number;
@@ -55,7 +60,7 @@ export interface Game {
 }
 
 export const newGame: Game = {
-  phase: 'setup', target: 200, players: [], round: 0, turn: -1, flip3: null, winner: null, nextId: 1,
+  phase: 'setup', target: 200, players: [], dealer: null, round: 0, turn: -1, flip3: null, winner: null, nextId: 1,
 };
 
 export function roundScore(p: Pick<Player, 'numbers' | 'modifiers' | 'status'>): number {
@@ -77,6 +82,11 @@ export const holdsCards = (p: Player) => p.numbers.length + p.modifiers.length >
 export const secondChanceTakers = (g: Game, player: number) =>
   g.players.filter((p) => p.id !== player && isActive(p) && !p.secondChance);
 
+/** The dealer. Unless one is chosen the last player deals, so the first gets the first card. */
+export const dealerOf = (g: Game): Player | undefined => g.players.find((p) => p.id === g.dealer) ?? g.players.at(-1);
+/** The player below someone in the list; below the last is the first. */
+export const playerAfter = (g: Game, id: number): Player => g.players[(g.players.findIndex((p) => p.id === id) + 1) % g.players.length]!;
+
 /** Why a move is not allowed now, or null when it is. */
 export function refusal(g: Game, m: Move): string | null {
   switch (m.type) {
@@ -89,6 +99,13 @@ export function refusal(g: Game, m: Move): string | null {
     }
     case 'removePlayer':
       return g.phase === 'setup' && g.players.some((p) => p.id === m.player) ? null : 'Cannot remove that player';
+    case 'movePlayer': {
+      const from = g.players.findIndex((p) => p.id === m.player);
+      const ok = g.phase === 'setup' && from >= 0 && Number.isInteger(m.to) && m.to >= 0 && m.to < g.players.length && m.to !== from;
+      return ok ? null : 'Cannot move that player there';
+    }
+    case 'setDealer':
+      return g.phase === 'setup' && g.players.some((p) => p.id === m.player) ? null : 'Choose the first dealer before the game starts';
     case 'setTarget':
       return g.phase === 'setup' && TARGETS.includes(m.target) ? null : 'The target is fixed once the game starts';
     case 'start':
@@ -135,15 +152,22 @@ export function apply(g: Game, m: Move): Game {
     case 'addPlayer':
       return { ...g, nextId: g.nextId + 1, players: [...g.players, freshPlayer(g.nextId, m.name.trim())] };
     case 'removePlayer':
-      return { ...g, players: g.players.filter((p) => p.id !== m.player) };
+      return { ...g, dealer: g.dealer === m.player ? null : g.dealer, players: g.players.filter((p) => p.id !== m.player) };
+    case 'movePlayer': {
+      const players = g.players.filter((p) => p.id !== m.player);
+      players.splice(m.to, 0, g.players.find((p) => p.id === m.player)!);
+      return { ...g, players };
+    }
+    case 'setDealer':
+      return { ...g, dealer: m.player };
     case 'setTarget':
       return { ...g, target: m.target };
     case 'start':
-      return deal(g, 1, false);
+      return deal(g, 1, dealerOf(g)!.id);
     case 'nextRound':
-      return deal(g, g.round + 1, false);
+      return deal(g, g.round + 1, playerAfter(g, g.dealer!).id);
     case 'rematch':
-      return deal(g, 1, true);
+      return deal(g, 1, playerAfter(g, g.dealer!).id);
     case 'newGame':
       return { ...newGame, target: g.target, nextId: g.nextId, players: g.players.map((p) => freshPlayer(p.id, p.name)) };
   }
@@ -191,10 +215,10 @@ function freshPlayer(id: number, name: string): Player {
   return { id, name, numbers: [], modifiers: [], secondChance: false, status: 'active', bustOn: null, banked: 0 };
 }
 
-function deal(g: Game, round: number, reset: boolean): Game {
-  const players = g.players.map((p) => ({ ...freshPlayer(p.id, p.name), banked: reset ? 0 : total(p) }));
-  // Before the first round nobody holds cards, so total() is 0 for everyone.
-  return { ...g, phase: 'playing', round, players, turn: (round - 1) % players.length, flip3: null, winner: null };
+function deal(g: Game, round: number, dealer: number): Game {
+  const players = g.players.map((p) => ({ ...freshPlayer(p.id, p.name), banked: round === 1 ? 0 : total(p) }));
+  const turn = players.findIndex((p) => p.id === playerAfter(g, dealer).id);
+  return { ...g, phase: 'playing', round, players, dealer, turn, flip3: null, winner: null };
 }
 
 function edit(g: Game, id: number, change: (p: Player) => Player): Game {

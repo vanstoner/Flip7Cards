@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MIN_PLAYERS, TARGETS } from '../engine/game';
 import { Button } from './parts';
+import { Seats } from './Seats';
 import { C } from './theme';
 import type { GameControls } from './useGame';
 
 export function Setup({ g }: { g: GameControls }) {
   const [name, setName] = useState('');
+  const [dragging, setDragging] = useState(false);
   const { players, target } = g.game;
   const taken = new Set(players.map((p) => p.name.toLowerCase()));
 
@@ -24,7 +26,7 @@ export function Setup({ g }: { g: GameControls }) {
 
   return (
     <View style={s.root}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.scroll}>
+      <ScrollView scrollEnabled={!dragging} keyboardShouldPersistTaps="handled" contentContainerStyle={s.scroll}>
         <Text style={s.heading}>Who’s playing?</Text>
         <View style={s.addRow}>
           <TextInput value={name} onChangeText={setName} onSubmitEditing={add} submitBehavior="submit" blurOnSubmit={false} returnKeyType="next"
@@ -36,17 +38,7 @@ export function Setup({ g }: { g: GameControls }) {
             {known.map((n) => <Button key={n} small label={`+ ${n}`} hint={`Add ${n}`} onPress={() => g.record([{ type: 'addPlayer', name: n }])} />)}
           </View>
         )}
-        {players.map((p, i) => (
-          <View key={p.id} style={s.player}>
-            <Text style={s.order}>{i + 1}</Text>
-            <Text numberOfLines={1} style={s.name}>{p.name}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${p.name}`} hitSlop={6} style={s.remove}
-              onPress={() => g.record([{ type: 'removePlayer', player: p.id }])}>
-              <Text style={s.removeText}>✕</Text>
-            </Pressable>
-          </View>
-        ))}
-        {players.length > 1 && <Text style={s.note}>In dealing order. {players[0]!.name} gets the first card.</Text>}
+        <Seats g={g} onDrag={setDragging} />
       </ScrollView>
       <View style={s.foot}>
         <Text style={s.label}>First to</Text>
@@ -73,12 +65,6 @@ const s = StyleSheet.create({
   input: { flex: 1, minWidth: 0, minHeight: 50, borderRadius: 12, backgroundColor: C.cream, color: C.ink, paddingHorizontal: 14, fontSize: 18 },
   add: { minWidth: 80 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  player: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.row, borderRadius: 12, paddingLeft: 14, minHeight: 50 },
-  order: { color: C.soft, width: 24, fontSize: 15, fontWeight: '700' },
-  name: { flex: 1, color: C.cream, fontSize: 18, fontWeight: '700' },
-  remove: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  removeText: { color: C.soft, fontSize: 18 },
-  note: { color: C.soft, fontSize: 14 },
   foot: { padding: 16, gap: 10, backgroundColor: C.panel },
   label: { color: C.soft, fontSize: 15, fontWeight: '600' },
   targets: { flexDirection: 'row', gap: 8 },

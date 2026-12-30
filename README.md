@@ -13,6 +13,8 @@ open it. `beta` is the newest pull request; it installs beside the released app 
 ## Scoring a game
 
 - **Players:** type a name, press return, repeat. Pick 100, 200 or 300 and start.
+- **Seats and dealer:** drag a name by its handle to match how you sit, and tap *Deal* for who deals first.
+  The player below the dealer gets the first card, and the deal moves down one each round.
 - **Cards:** tap what was dealt. The turn moves on by itself; tap a player to give them the card instead.
   Turn off *Auto next* to enter one player's cards in a row.
 - **A second copy of a number** busts the player for the round, unless they hold a Second Chance.

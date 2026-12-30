@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { apply, currentPlayer, newGame, refusal, replay, roundScore, total, type Game, type Move, type NumberCard, type Target } from './game';
+import { apply, currentPlayer, dealerOf, newGame, refusal, replay, roundScore, total, type Game, type Move, type NumberCard, type Target } from './game';
 
 const [A, B, C] = [1, 2, 3];
 const setup = (names = ['Ann', 'Bob', 'Cat'], target: Target = 200): Move[] => [
@@ -199,4 +199,51 @@ test('new game goes back to setup with the same players, and undoes', () => {
   expect(g).toMatchObject({ phase: 'setup', target: 100, round: 0 });
   expect(g.players.map((p) => [p.name, p.numbers])).toEqual([['Ann', []], ['Bob', []]]);
   expect(apply(g, { type: 'addPlayer', name: 'Cat' }).players).toHaveLength(3);
+});
+
+describe('seats and dealer', () => {
+  const add = (...names: string[]): Move[] => names.map((name) => ({ type: 'addPlayer', name }));
+  const names = (g: Game) => g.players.map((p) => p.name).join(' ');
+  const everyoneStays = (g: Game) => {
+    while (g.phase === 'playing') {
+      const p = currentPlayer(g)!;
+      g = [...num(p.id, 1), stay(p.id)].reduce(apply, g);
+    }
+    return g;
+  };
+  test('a player moves up, down and back again', () => {
+    const base = add('Ann', 'Bob', 'Cat', 'Dan');
+    expect(names(play(...base, { type: 'movePlayer', player: 4, to: 0 }))).toBe('Dan Ann Bob Cat');
+    expect(names(play(...base, { type: 'movePlayer', player: 1, to: 2 }))).toBe('Bob Cat Ann Dan');
+    expect(names(replay([...base, { type: 'movePlayer', player: 1, to: 2 } as Move].slice(0, -1)))).toBe('Ann Bob Cat Dan');
+  });
+  test('only to another place in the list, and only in setup', () => {
+    const g = play(...add('Ann', 'Bob'));
+    for (const to of [0, 2, -1, 0.5]) expect(refusal(g, { type: 'movePlayer', player: A, to }), String(to)).not.toBeNull();
+    const started = apply(g, { type: 'start' });
+    expect(refusal(started, { type: 'movePlayer', player: A, to: 1 })).not.toBeNull();
+    expect(refusal(started, { type: 'setDealer', player: A })).not.toBeNull();
+  });
+  test('the last player deals unless one is chosen; removing the dealer forgets the choice', () => {
+    expect(dealerOf(play(...add('Ann', 'Bob', 'Cat')))?.id).toBe(C);
+    const chosen = play(...add('Ann', 'Bob', 'Cat'), { type: 'setDealer', player: A });
+    expect(dealerOf(chosen)?.id).toBe(A);
+    expect(dealerOf(apply(chosen, { type: 'movePlayer', player: A, to: 2 }))?.id).toBe(A);
+    expect(dealerOf(apply(chosen, { type: 'removePlayer', player: A }))?.id).toBe(C);
+  });
+  test('the player below the dealer starts, and the deal moves down each round', () => {
+    let g = play(...add('Ann', 'Bob', 'Cat'), { type: 'setDealer', player: B }, { type: 'start' });
+    const seen: number[][] = [];
+    for (let i = 0; i < 4; i++) {
+      seen.push([g.dealer!, currentPlayer(g)!.id]);
+      g = apply(everyoneStays(g), { type: 'nextRound' });
+    }
+    expect(seen).toEqual([[B, C], [C, A], [A, B], [B, C]]);
+  });
+  test('the deal moves on into a rematch', () => {
+    const win = [...num(A, 12, 11, 10, 9, 8, 7), { type: 'modifier', player: A, card: 'x2' } as Move, stay(A), ...num(B, 1), stay(B)];
+    const g = play(...add('Ann', 'Bob'), { type: 'setTarget', target: 100 }, { type: 'start' }, ...win, { type: 'rematch' });
+    expect(g.dealer).toBe(A);
+    expect(currentPlayer(g)?.id).toBe(B);
+  });
 });
