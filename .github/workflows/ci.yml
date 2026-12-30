@@ -3,7 +3,8 @@ name: CI
 # checks -> apk -> smoke -> publish. A pull request publishes the rolling `beta`;
 # a push to main publishes a versioned release. Nothing publishes unless every
 # earlier job passed on the same commit, and the APK published is the one the
-# emulator ran.
+# emulator ran. Building, running and publishing are done by the shared platform:
+# https://github.com/vanstoner/mobile-test-platform (pinned by commit; update all three together).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -12,9 +13,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  APP_ID: com.vanstoner.flip7cards${{ github.event_name == 'pull_request' && '.beta' || '' }}
 
 jobs:
   checks:
@@ -55,113 +53,33 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
 
   apk:
-    name: Build the APK
+    name: Android
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    concurrency:
-      group: apk-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 22, cache: npm }
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
-        with: { distribution: temurin, java-version: 17 }
-      - run: npm ci
-      - name: Generate the Android project
-        run: npx expo prebuild --platform android --no-install
-        env:
-          APP_VARIANT: ${{ github.event_name == 'pull_request' && 'beta' || '' }}
-          ANDROID_VERSION_CODE: ${{ github.run_number }}
-      # Release, not debug: only a release APK carries its JavaScript. Expo's
-      # template signs it with its fixed debug key, so updates install over each other.
-      - name: Build
-        run: ./android/gradlew -p android assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
-        env:
-          APP_VARIANT: ${{ github.event_name == 'pull_request' && 'beta' || '' }}
-          ANDROID_VERSION_CODE: ${{ github.run_number }}
-      - name: Check identity, version and embedded JavaScript
-        run: |
-          set -euo pipefail
-          APK=android/app/build/outputs/apk/release/app-release.apk
-          AAPT="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
-          "$AAPT" dump badging "$APK" > badging.txt
-          grep '^package:' badging.txt
-          grep -q "name='$APP_ID' versionCode='$GITHUB_RUN_NUMBER'" badging.txt || { echo "WHY THIS JOB FAILED: expected $APP_ID build $GITHUB_RUN_NUMBER"; exit 1; }
-          unzip -l "$APK" > files.txt
-          grep -q assets/index.android.bundle files.txt || { echo "WHY THIS JOB FAILED: no JavaScript in the APK"; exit 1; }
-          cp "$APK" flip7cards.apk
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: apk, path: flip7cards.apk, if-no-files-found: error }
+    uses: vanstoner/mobile-test-platform/.github/workflows/build-android.yml@2a61497de4d8fcbfac48a9a4157c632dfed647ad
+    with:
+      app-id: com.vanstoner.flip7cards${{ github.event_name == 'pull_request' && '.beta' || '' }}
+      variant: ${{ github.event_name == 'pull_request' && 'beta' || '' }}
 
   smoke:
-    name: Run the APK on an emulator
+    name: Android
     needs: apk
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    concurrency:
-      group: smoke-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { name: apk }
-      - name: Allow KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          ram-size: 4096M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: bash .github/scripts/smoke.sh flip7cards.apk "$APP_ID"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with: { name: smoke, path: smoke-out }
+    uses: vanstoner/mobile-test-platform/.github/workflows/test-android.yml@2a61497de4d8fcbfac48a9a4157c632dfed647ad
+    with:
+      app-id: com.vanstoner.flip7cards${{ github.event_name == 'pull_request' && '.beta' || '' }}
+      sha256: ${{ needs.apk.outputs.sha256 }}
+      expect: Flip7Cards
 
   publish:
-    name: Publish
+    name: Android
     needs: [checks, trailers, apk, smoke]
     # trailers is skipped on main; everything else must have passed.
     if: >-
       !cancelled() && needs.checks.result == 'success' && needs.smoke.result == 'success'
       && needs.trailers.result != 'failure'
-      && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-latest
-    concurrency: { group: publish, cancel-in-progress: false }
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      PR: ${{ github.event.pull_request.number }}
-      TITLE: ${{ github.event.pull_request.title }}
-      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { name: apk }
-      - run: |
-          set -euo pipefail
-          VERSION="$(jq -r .expo.version app.json)"
-          FILE="flip7cards-$VERSION-build.$GITHUB_RUN_NUMBER.apk"
-          mv flip7cards.apk "$FILE"
-          if [ -z "$PR" ]; then
-            gh release create "v$VERSION-build.$GITHUB_RUN_NUMBER" "$FILE" --target "$SHA" --latest \
-              --title "Flip7Cards $VERSION (build $GITHUB_RUN_NUMBER)" --generate-notes
-            exit 0
-          fi
-          # Stacked PRs finish in any order: an older run never replaces a newer beta.
-          LIVE="$(gh release view beta --json assets --jq '.assets[0].name' 2>/dev/null | sed -nE 's/.*build\.([0-9]+)\.apk/\1/p' || true)"
-          if [ -n "$LIVE" ] && [ "$LIVE" -gt "$GITHUB_RUN_NUMBER" ]; then
-            echo "beta already holds newer build $LIVE"; exit 0
-          fi
-          gh release delete beta --cleanup-tag --yes 2>/dev/null || true
-          printf 'PR #%s: %s\n\nInstalls beside the released app, with its own data. Build %s passed the tests and ran on an emulator.\n' "$PR" "$TITLE" "$GITHUB_RUN_NUMBER" > notes.md
-          gh release create beta "$FILE" --target "$SHA" --prerelease --latest=false \
-            --title "Flip7Cards Beta (build $GITHUB_RUN_NUMBER)" --notes-file notes.md
+    uses: vanstoner/mobile-test-platform/.github/workflows/publish.yml@2a61497de4d8fcbfac48a9a4157c632dfed647ad
+    with:
+      name: flip7cards
+      title: Flip7Cards
+      android-sha256: ${{ needs.apk.outputs.sha256 }}
