@@ -1,6 +1,129 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-test('the app opens', async ({ page }) => {
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const row = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^${name}, `) });
+const cards = async (page: Page, ...ns: number[]) => { for (const n of ns) await button(page, `Card ${n}`).click(); };
+
+async function start(page: Page, names: string[], target?: number) {
   await page.goto('/');
-  await expect(page.getByText('Flip7Cards', { exact: true })).toBeVisible();
+  for (const n of names) {
+    await page.getByLabel('Player name').fill(n);
+    await page.getByLabel('Player name').press('Enter');
+  }
+  if (target) await page.getByRole('radio', { name: `${target} points` }).click();
+  await button(page, 'Start game').click();
+}
+
+test.describe('setup', () => {
+  test('type and return, keyboard stays, default names, duplicates refused, remove', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByText('Flip7Cards', { exact: true })).toBeVisible();
+    await expect(page.getByRole('radio', { name: '200 points' })).toBeChecked();
+    const name = page.getByLabel('Player name');
+    await name.fill('Ann');
+    await name.press('Enter');
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('');
+    await expect(button(page, 'Add 1 more to start')).toBeDisabled();
+    await name.fill('ann');
+    await name.press('Enter');
+    await expect(page.getByText('ann is already playing')).toBeVisible();
+    await name.fill('');
+    await button(page, 'Add player').click();
+    await expect(page.getByText('Player 2', { exact: true })).toBeVisible();
+    await button(page, 'Remove Ann').click();
+    await expect(button(page, 'Add 1 more to start')).toBeVisible();
+    await button(page, 'Add Ann').click(); // remembered name
+    await expect(button(page, 'Start game')).toBeEnabled();
+  });
+
+  test('a game in progress survives a reload', async ({ page }) => {
+    await start(page, ['Ann', 'Bob'], 100);
+    await cards(page, 5);
+    await page.reload();
+    await expect(page.getByText('Round 1 · to 100')).toBeVisible();
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/round 5/);
+  });
+});
+
+test.describe('table', () => {
+  test('cards, modifiers, bust, stay, next round', async ({ page }) => {
+    await start(page, ['Ann', 'Bob', 'Cat']);
+    await cards(page, 12, 7, 3);
+    await button(page, 'Times 2').click();
+    await cards(page, 7);
+    await expect(row(page, 'Bob')).toHaveAccessibleName('Bob, bust, round 0, total 0');
+    await button(page, 'Plus 4').click(); // Cat
+    await expect(button(page, 'Card for Ann')).toBeVisible(); // Bob is skipped
+    await button(page, 'Stay').click();
+    await expect(row(page, 'Ann')).toHaveAccessibleName('Ann, stayed, round 24, total 24');
+    await button(page, 'Stay').click();
+    await expect(page.getByText('Round 1 done')).toBeVisible();
+    await button(page, 'Next round').click();
+    await expect(button(page, 'Card for Bob')).toBeVisible();
+    await expect(row(page, 'Cat')).toHaveAccessibleName('Cat, in, round 0, total 7');
+  });
+
+  test('freeze asks who; flip three stays on its target', async ({ page }) => {
+    await start(page, ['Ann', 'Bob', 'Cat']);
+    await cards(page, 1, 9);
+    await button(page, 'Freeze card').click();
+    await button(page, 'Give to Bob').click();
+    await expect(row(page, 'Bob')).toHaveAccessibleName('Bob, frozen, round 9, total 9');
+    await button(page, 'Flip Three card').click();
+    await button(page, 'Give to Cat').click();
+    await expect(page.getByText('Cat: flip 3 more')).toBeVisible();
+    await expect(button(page, 'Stay')).toBeDisabled();
+    await cards(page, 4, 5, 6);
+    await expect(row(page, 'Cat')).toHaveAccessibleName('Cat, to play, round 15, total 0');
+  });
+
+  test('second chance saves one duplicate', async ({ page }) => {
+    await start(page, ['Ann', 'Bob']);
+    await row(page, 'Bob').click();
+    await button(page, 'Second Chance card').click();
+    await row(page, 'Bob').click();
+    await cards(page, 8);
+    await row(page, 'Bob').click();
+    await cards(page, 8);
+    await expect(row(page, 'Bob')).toHaveAccessibleName(/^Bob, in, round 8/);
+  });
+
+  test('auto next off keeps the player; Flip 7 ends the round; win and rematch', async ({ page }) => {
+    await start(page, ['Ann', 'Bob'], 100);
+    await page.getByRole('switch', { name: 'Auto next player' }).click();
+    for (const n of [12, 11, 10, 9, 8, 7]) await cards(page, n);
+    await button(page, 'Times 2').click();
+    await cards(page, 6);
+    await expect(page.getByText('Ann wins!')).toBeVisible();
+    await expect(page.getByText('141 points in 1 round')).toBeVisible();
+    await button(page, 'Rematch').click();
+    await expect(row(page, 'Ann')).toHaveAccessibleName(/total 0$/);
+    await button(page, 'Undo').click();
+    await expect(page.getByText('Ann wins!')).toBeVisible();
+  });
+
+  test('undo goes all the way back to an empty setup', async ({ page }) => {
+    await start(page, ['Ann', 'Bob'], 300);
+    await cards(page, 5, 6, 5);
+    await button(page, 'Stay').click();
+    await button(page, 'Next round').click();
+    await button(page, 'Undo').click();
+    await expect(page.getByText('Round 1 done')).toBeVisible();
+    await button(page, 'Undo').click();
+    await button(page, 'Undo').click();
+    await expect(row(page, 'Ann')).toHaveAccessibleName('Ann, to play, round 5, total 0');
+    for (let i = 0; i < 6; i++) await button(page, 'Undo').click();
+    await expect(button(page, 'Undo')).toBeDisabled();
+    await expect(button(page, 'Add 2 more to start')).toBeVisible();
+  });
+
+  test('nothing falls off a small phone with a full table', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await start(page, ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay', 'Gus', 'Hal']);
+    for (const name of ['Card 0', 'Card 6', 'Card 12', 'Times 2', 'Second Chance card', 'Stay', 'Undo']) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+    await expect(row(page, 'Ann')).toBeInViewport({ ratio: 1 });
+    await cards(page, 1, 2, 3, 4, 5, 6); // the table follows the turn
+    await expect(row(page, 'Gus')).toBeInViewport({ ratio: 1 });
+  });
 });
